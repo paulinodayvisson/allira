@@ -36,10 +36,56 @@ function skinIntake(a){if(!a)return '<div class="empty">Anamnese da pele ainda n
 function eyeMap(rows){if(!Array.isArray(rows))rows=rows?[rows]:[];if(!rows.length)return '<div class="empty">Mapping do olhar ainda não encontrado.</div>';const labels=[['ID do atendimento','id'],['Data e hora','dataHora'],['Profissional','profissional'],['CPF','cpf'],['Nome da cliente','nome'],['Telefone','telefone'],['Instagram','instagram'],['Primeira visita','primeiraVez'],['Formato do olhar','olharFormato'],['Tamanho dos olhos','olharTamanho'],['Inclinação dos olhos','olharInclinacao'],['Distância entre os olhos','olharDistancia'],['Profundidade dos olhos','olharProfundidade'],['Direção dos cílios','cilDirecao'],['Densidade dos cílios','cilDensidade'],['Espessura dos cílios','cilEspessura'],['Comprimento dos cílios','cilComp'],['Espessura selecionada','cilEsp'],['Crescimento dos cílios','cilCresc'],['Altura da sobrancelha','sobAltura'],['Formato da sobrancelha','sobFormato'],['Espessura da sobrancelha','sobEsp'],['Densidade da sobrancelha','sobDens'],['Espaçamento da sobrancelha','sobEspac'],['Crescimento da sobrancelha','sobCresc'],['Simetria da sobrancelha','sobSim'],['Arco da sobrancelha','sobArco'],['Comprimento da sobrancelha','sobComp'],['Fios da sobrancelha','sobFios'],['Lash lift ativo','llAtivo'],['Cor do lash lift','llCor'],['Molde do lash lift','llMolde'],['Etapa 1 do lash lift','llT1'],['Etapa 2 do lash lift','llT2'],['Etapa 3 do lash lift','llT3'],['Nutrição do lash lift','llNut'],['Finalização do lash lift','llFin'],['Brow lamination ativo','browAtivo'],['Cor do brow','browCor'],['Etapa 1 do brow','browT1'],['Etapa 2 do brow','browT2'],['Nutrição do brow','browNut'],['Design ativo','designAtivo'],['Cor do design','designCor'],['Henna ativa','hennaAtivo'],['Cor da henna','hennaCor'],['Buço incluído','bucoAtivo'],['Extensão ativa','extAtivo'],['Mapping da extensão','extMapping'],['Técnica de extensão','extTec'],['Curvaturas','extCurvaturas'],['Espessuras','extEspessuras'],['Tamanhos','extTamanhos'],['Observações gerais','obsGeral'],['Data de manutenção','dataManut'],['Duração do atendimento','tempoTotal']];return rows.map((a,i)=>`<article class="record-card"><h4>${i===0?'Registro mais recente':'Registro anterior'} · ${esc(a.dataHora||'')}</h4>${facts(a,labels)}${attachments(a,'Assinatura da profissional')}</article>`).join('')}
 
 function skinMaps(rows){if(!rows||!rows.length)return '<div class="empty">Mapping de pele ainda não registrado.</div>';const fields=[['ID do atendimento','id'],['Data e hora','dataHora'],['Profissional','profissional'],['CPF','cpf'],['Nome da cliente','nome'],['Tipo de pele','tipoPele'],['Características observadas','caracteristicas'],['Oleosidade','oleosidade'],['Hidratação','hidratacao'],['Sensibilidade','sensibilidade'],['Integridade da barreira cutânea','barreiraCutanea'],['Lesões ou comedões','lesoesComedoes'],['Manchas ou pigmentação','manchas'],['Textura e poros','texturaPoros'],['Regiões observadas','regioes'],['Fototipo estimado','fototipo'],['Objetivo relatado','objetivo'],['Conduta','conduta'],['Plano e observações','plano'],['Produtos e etapas','produtosEtapas'],['Retorno sugerido','retorno']];return rows.map((a,i)=>`<article class="record-card"><h4>${i===0?'Registro mais recente':'Registro anterior'} · ${esc(a.dataHora||'')}</h4>${facts(a,fields)}${attachments(a,'Assinatura da profissional')}</article>`).join('')}
-async function loadClient(i){const c=clients[i];document.getElementById('error').classList.remove('show');document.getElementById('loading').style.display='block';document.getElementById('record').classList.remove('show');try{const d=await get('getFichaProfissional',{cpf:c.cpf});if(!d.ok)throw Error(d.error||'Não foi possível carregar a ficha.');document.getElementById('clientName').textContent=d.anamnesePele?.nome||d.anamnese?.nome||c.nome;document.getElementById('clientMeta').textContent=[c.cpf?'CPF '+c.cpf:'',c.telefone||''].filter(Boolean).join(' · ');document.getElementById('clientHead').classList.add('show');document.getElementById('eyeIntake').innerHTML=eyeIntake(d.anamneseOlhar||d.anamnese);document.getElementById('skinIntake').innerHTML=skinIntake(d.anamnesePele);document.getElementById('eyeMapping').innerHTML=eyeMap(d.mappingOlhar);document.getElementById('skinMappings').innerHTML=skinMaps(d.mappingPele);document.getElementById('record').classList.add('show');document.getElementById('record').scrollIntoView({behavior:'smooth',block:'start'})}catch(e){showError(e.message||'Falha ao carregar o histórico')}finally{document.getElementById('loading').style.display='none'}}
+async function loadClient(i) {
+  const c = clients[i];
+  document.getElementById('error').classList.remove('show');
+  document.getElementById('loading').style.display = 'block';
+  document.getElementById('record').classList.remove('show');
+
+  try {
+    if (!c || !c.cpf) throw Error('Esta cliente não possui CPF válido no cadastro.');
+
+    const cpfLimpo = String(c.cpf).replace(/\D/g, '').padStart(11, '0');
+    const d = await get('getFichaProfissional', { cpf: cpfLimpo });
+    if (!d.ok) throw Error(d.error || 'Não foi possível carregar a ficha.');
+
+    // O endpoint principal já retorna a anamnese da pele. A consulta de
+    // segurança abaixo também permite recuperar cadastros antigos caso a
+    // resposta principal venha sem esse objeto.
+    let anamnesePele = d.anamnesePele || null;
+    if (!anamnesePele) {
+      try {
+        const pele = await get('buscarAnamnesePele', { cpf: cpfLimpo });
+        if (pele && pele.ok && pele.encontrado) anamnesePele = pele.data;
+      } catch (peleError) {
+        console.warn('Consulta complementar da anamnese da pele:', peleError);
+      }
+    }
+
+    const nomeCliente =
+      (anamnesePele && anamnesePele.nome) ||
+      (d.anamneseOlhar && d.anamneseOlhar.nome) ||
+      (d.anamnese && d.anamnese.nome) ||
+      c.nome;
+
+    document.getElementById('clientName').textContent = nomeCliente || 'Cliente';
+    document.getElementById('clientMeta').textContent = [
+      'CPF ' + cpfLimpo,
+      (anamnesePele && anamnesePele.telefone) || c.telefone || ''
+    ].filter(Boolean).join(' · ');
+
+    document.getElementById('clientHead').classList.add('show');
+    document.getElementById('eyeIntake').innerHTML = eyeIntake(d.anamneseOlhar || d.anamnese || null);
+    document.getElementById('skinIntake').innerHTML = skinIntake(anamnesePele);
+    document.getElementById('eyeMapping').innerHTML = eyeMap(d.mappingOlhar || []);
+    document.getElementById('skinMappings').innerHTML = skinMaps(d.mappingPele || []);
+
+    document.getElementById('record').classList.add('show');
+    document.getElementById('record').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    showError(e.message || 'Falha ao carregar o histórico.');
+  } finally {
+    document.getElementById('loading').style.display = 'none';
+  }
+}
 </script></body></html>
-
-
-
-
-
